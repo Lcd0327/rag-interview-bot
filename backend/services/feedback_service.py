@@ -42,37 +42,37 @@ class FeedbackService:
         # LLM評估提示詞
         prompt = f"""你是專業的面試評估顧問,請針對以下面試進行評估:
 
-**職位**: {job_title}
-**面試輪數**: {len(history)}
+        **職位**: {job_title}
+        **面試輪數**: {len(history)}
 
-**對話紀錄**:
-{qa_summary}
+        **對話紀錄**:
+        {qa_summary}
 
-**評估任務**:
-請從以下5個維度評分(0-100),並給出建議:
+        **評估任務**:
+        請從以下5個維度評分(0-20),並給出建議:
 
-1. **表達能力**(Communication): 回答是否清晰、有條理、避免冗長
-2. **專業知識**(Expertise): 是否展現職位相關的技能與經驗
-3. **問題理解**(Comprehension): 是否準確理解問題並切中要點
-4. **自信態度**(Confidence): 語氣是否穩定、避免過度不確定用詞
-5. **發展潛力**(Potential): 是否展現學習意願與成長空間
+        1. **表達能力**(Communication): 回答是否清晰、有條理、避免冗長
+        2. **專業知識**(Expertise): 是否展現職位相關的技能與經驗
+        3. **問題理解**(Comprehension): 是否準確理解問題並切中要點
+        4. **自信態度**(Confidence): 語氣是否穩定、避免過度不確定用詞
+        5. **發展潛力**(Potential): 是否展現學習意願與成長空間
 
-**輸出格式**(務必回傳有效JSON):
-{{
-  "overall_score": 75.5,
-  "dimensions": {{
-    "communication": 80,
-    "expertise": 70,
-    "comprehension": 75,
-    "confidence": 72,
-    "potential": 78
-  }},
-  "strengths": ["優點1", "優點2", "優點3"],
-  "improvements": ["建議1", "建議2", "建議3"],
-  "summary": "整體表現總結,控制在150字內"
-}}
+        **輸出格式**(務必回傳有效JSON):
+        {{
+        "overall_score": 0,
+        "dimensions": {{
+            "communication": 10,
+            "expertise": 10
+            "comprehension": 10,
+            "confidence": 10,
+            "potential": 10
+        }},
+        "strengths": ["優點1", "優點2", "優點3"],
+        "improvements": ["建議1", "建議2", "建議3"],
+        "summary": "整體表現總結,控制在50字內"
+        }}
 
-請只輸出JSON,無其他內容。"""
+        請只輸出JSON,無其他內容。若沒有接收到使用者說話或直接退出則不顯示優點。"""
 
         try:
             response = self.client.chat(
@@ -91,11 +91,29 @@ class FeedbackService:
                 content = content.split('```')[1].split('```')[0]
             
             data = json.loads(content)
-            
+
+            # 新增：檢查是否有使用者回答
+            has_answer = any(qa.get('answer', '').strip() for qa in history)
+            strengths = data.get('strengths', [])
+            if not has_answer:
+                strengths = []
+
+            # 取出五個維度分數並加總，給每項一個基礎分數底線
+            dimensions = data.get('dimensions', {})
+            score_fields = ["communication", "expertise", "comprehension", "confidence", "potential"]
+            min_score = 7 # 每項最低分
+            overall_score = 0
+            adjusted_dimensions = {}
+            for field in score_fields:
+                raw = float(dimensions.get(field, 0))
+                adjusted = max(raw, min_score)
+                adjusted_dimensions[field] = adjusted
+                overall_score += adjusted
+
             return FeedbackResult(
-                overall_score=float(data.get('overall_score', 70)),
-                dimensions=data.get('dimensions', {}),
-                strengths=data.get('strengths', []),
+                overall_score=overall_score,
+                dimensions=adjusted_dimensions,
+                strengths=strengths,
                 improvements=data.get('improvements', []),
                 summary=data.get('summary', '面試表現穩定,建議持續精進。')
             )
@@ -106,11 +124,11 @@ class FeedbackService:
             return FeedbackResult(
                 overall_score=70.0,
                 dimensions={
-                    "communication": 70,
-                    "expertise": 70,
-                    "comprehension": 70,
-                    "confidence": 70,
-                    "potential": 70
+                    "communication": 14,
+                    "expertise": 14,
+                    "comprehension": 14,
+                    "confidence": 14,
+                    "potential": 14
                 },
                 strengths=["展現基本專業知識", "保持穩定回答態度"],
                 improvements=["可增加具體案例說明", "強化技術細節描述"],

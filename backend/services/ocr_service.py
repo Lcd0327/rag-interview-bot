@@ -267,7 +267,7 @@ class OCRProcessor:
         import time as _time
         import os
         
-        # 👇 加上這兩行！強制 Python 讀取 .env 檔案
+        #強制 Python 讀取 .env 檔案
         from dotenv import load_dotenv
         load_dotenv()
 
@@ -276,8 +276,8 @@ class OCRProcessor:
         api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             return {"score": 0, "reason": "未設定 GEMINI_API_KEY"}
-        max_retries = 3
-        min_wait_sec = 13  # 5 RPM = 12秒/次，保守設13秒
+        max_retries = 2
+        min_wait_sec = 8
         for attempt in range(1, max_retries + 1):
             try:
                 client = genai.Client(api_key=api_key)
@@ -288,11 +288,11 @@ class OCRProcessor:
                 "3. 推斷該求職者最適合的「職位名稱」\n\n"
                 f"{resume_text}\n"
                 "請務必回傳純 JSON 格式，如下：\n"
-                "{\"score\": 85, \"reason\": \"...\", \"job_title\": \"後端工程師\"}" # 🌟 新增這項
+                "{\"score\": 85, \"reason\": \"...\", \"job_title\": \"後端工程師\"}"
                 )
 
                 response = client.models.generate_content(
-                    model='gemini-2.5-flash',
+                    model='gemini-1.5-flash',
                     contents=prompt,
                     config={
                         'temperature': 0.2,
@@ -324,10 +324,9 @@ class OCRProcessor:
                     _time.sleep(wait_sec)
                     continue
                 else:
-                    ai_result = {"score": 0, "reason": f"Gemini 回傳錯誤: {e}"}
-                    return ai_result
-        # 若重試後仍失敗
-        return {"score": 0, "reason": "Gemini 多次暫時性錯誤，請稍後再試"}
+                    print(f"[Gemini] 評分失敗: {e}")
+                    return {"score": 0, "reason": "AI 評分暫時無法使用"}
+        return {"score": 0, "reason": "AI 評分暫時無法使用"}
 
     def _gemini_score_original_file(self, file_path: str) -> dict:
         """呼叫 Gemini Vision API 針對原始檔案進行評分（支援圖像格式）"""
@@ -357,13 +356,13 @@ class OCRProcessor:
         if not api_key:
             return {"score": 0, "reason": "未設定 GEMINI_API_KEY"}
         
-        max_retries = 3
-        min_wait_sec = 13
-        
+        max_retries = 2
+        min_wait_sec = 8
+
         for attempt in range(1, max_retries + 1):
             try:
                 client = genai.Client(api_key=api_key)
-                
+
                 # 讀取圖像並編碼為 base64
                 with open(file_path, 'rb') as f:
                     image_data = base64.standard_b64encode(f.read()).decode('utf-8')
@@ -390,7 +389,7 @@ class OCRProcessor:
                 )
                 
                 response = client.models.generate_content(
-                    model='gemini-2.5-flash',
+                    model='gemini-1.5-flash',
                     contents=[
                         types.Part.from_data(data=image_data, mime_type=mime_type),
                         prompt
@@ -423,10 +422,10 @@ class OCRProcessor:
                     _time.sleep(wait_sec)
                     continue
                 else:
-                    ai_result = {"score": 0, "reason": f"Gemini 視覺 API 錯誤: {e}"}
-                    return ai_result
-        
-        return {"score": 0, "reason": "Gemini 視覺 API 多次暫時性錯誤，請稍後再試"}
+                    print(f"[Gemini Vision] 評分失敗: {e}")
+                    return {"score": 0, "reason": "AI 評分暫時無法使用"}
+
+        return {"score": 0, "reason": "AI 評分暫時無法使用"}
 
     def _score_resume(self, pages: List[Dict[str, Any]], file_path: str = None) -> Dict[str, Any]:
         """根據聯絡資訊、關鍵字與行數給予簡易評分，並可引入 Gemini AI 評分（OCR 文本 + 原始檔案）"""

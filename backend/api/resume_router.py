@@ -1,9 +1,10 @@
 # backend/api/resume_router.py
-from fastapi import APIRouter, UploadFile, File, HTTPException, Form
+from fastapi import APIRouter, UploadFile, File, HTTPException, Form, Request
 from backend.services.ocr_service import ocr_service
 from backend.services.resume_service import resume_service
 from backend.database import save_resume
 import uuid
+import hashlib
 import os
 import shutil
 import time
@@ -26,17 +27,18 @@ def generate_pdf_preview(pdf_path: str, output_folder: str) -> list:
     os.makedirs(preview_dir, exist_ok=True)
     
     base_name = os.path.basename(pdf_path)
-    file_id = os.path.splitext(base_name)[0]
+    original_stem = os.path.splitext(base_name)[0]
+    # 用 MD5 hash 產生純 ASCII 安全檔名，避免中文/空格造成 Unity URI 解析錯誤
+    file_id = hashlib.md5(original_stem.encode('utf-8')).hexdigest()[:12]
     ext = os.path.splitext(pdf_path)[1].lower()
-    
+
     urls = []
     try:
         if ext == '.pdf':
-            # 🌟 支援最多 3 頁預覽
             pages = convert_from_path(
-                pdf_path, 
-                first_page=1, 
-                last_page=3, 
+                pdf_path,
+                first_page=1,
+                last_page=3,
                 poppler_path=poppler_bin
             )
             for i, page in enumerate(pages):
@@ -59,7 +61,7 @@ def generate_pdf_preview(pdf_path: str, output_folder: str) -> list:
 router = APIRouter()
 
 @router.post("/upload", summary="上傳履歷並進行 OCR 辨識")
-async def upload_resume(file: UploadFile = File(...), user_id: str = Form(...)):
+async def upload_resume(request: Request, file: UploadFile = File(...), user_id: str = Form(...)):
     SAVE_DIR = "static/resumes"
     os.makedirs(SAVE_DIR, exist_ok=True)
     
@@ -77,6 +79,7 @@ async def upload_resume(file: UploadFile = File(...), user_id: str = Form(...)):
 
     success, result = ocr_service.process_file(file_path)
     if not success:
+        print(f"❌ [OCR 失敗] {result.get('error')}")
         raise HTTPException(status_code=400, detail=result.get("error"))
 
     structured = resume_service.structure_resume(result)
@@ -90,14 +93,14 @@ async def upload_resume(file: UploadFile = File(...), user_id: str = Form(...)):
         "resume_id": str(resume.id),
         "job_title": structured.get("job_title", "未知職位"),
         "raw_text": structured.get("raw_text", "")[:200],
-        "file_urls": preview_urls, # 🌟 統一回傳陣列
+        "file_urls": preview_urls,
         "message": "履歷上傳成功",
         "resume_score": score,
         "resume_reason": reason
     }
 
 @router.post("/upload_local", summary="從伺服器本地資料夾讀取履歷")
-async def upload_local_resume(user_id: str = Form(...)):
+async def upload_local_resume(request: Request, user_id: str = Form(...)):
     local_dir = "manual_resume"
     os.makedirs(local_dir, exist_ok=True)
     
@@ -124,6 +127,7 @@ async def upload_local_resume(user_id: str = Form(...)):
     print(f"⏱️ [計時] 1. Azure OCR + Gemini 評分耗時: {t1 - t0:.2f} 秒")
 
     if not success:
+        print(f"❌ [OCR 失敗] {result.get('error')}")
         raise HTTPException(status_code=400, detail=result.get("error"))
     
     structured = resume_service.structure_resume(result)
@@ -149,7 +153,7 @@ async def upload_local_resume(user_id: str = Form(...)):
         "resume_id": str(resume.id),
         "job_title": structured.get("job_title", "未知職位"),
         "raw_text": structured.get("raw_text", "")[:200],
-        "file_urls": preview_urls if preview_urls else [], # 🌟 確保一定是陣列
+        "file_urls": preview_urls or [],
         "message": "本地履歷讀取成功",
         "resume_score": score,
         "resume_reason": reason

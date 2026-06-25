@@ -10,7 +10,7 @@ class EnhancedInterviewAgent:
         self.client = Client()
         self.model = 'llama3.1:8b'
         self.personality = personality
-        self.max_questions = 10
+        self.max_questions = 5
         
         # 面試官個性模板
         self.personality_prompts = {
@@ -47,13 +47,13 @@ class EnhancedInterviewAgent:
     def generate_first_question(self, job_title: str, resume_text: str = "") -> str:
         """生成第一個問題(破冰)"""
         prompt = f"""你正在面試一位應徵 {job_title} 的求職者。
-履歷摘要: {resume_text[:500]}
+    履歷摘要: {resume_text[:500]}
 
-請生成一個友善的破冰問題,例如:
-- "歡迎!請先用1-2分鐘簡單介紹自己,以及為什麼想應徵這個職位?"
-- "您好!看到您的履歷很豐富,能先聊聊您最近在忙些什麼嗎?"
+    請生成一個友善的破冰問題,例如:
+    - "歡迎!請先用1-2分鐘簡單介紹自己,以及為什麼想應徵這個職位?"
+    - "您好!看到您的履歷很豐富,能先聊聊您最近在忙些什麼嗎?"
 
-請只輸出問題本身,不要有其他說明。"""
+    請只輸出問題本身,不要有其他說明。"""
 
         try:
             response = self.client.chat(
@@ -69,43 +69,35 @@ class EnhancedInterviewAgent:
             print(f"[ERROR] 生成第一題失敗: {e}")
             return f"您好!很高興能與您進行 {job_title} 的面試。請先用1分鐘簡單介紹您自己吧!"
 
+
     def generate_question(
         self, 
         job_title: str, 
         resume_text: str, 
         history: List[Dict],
-        context: str = ""
+        context: str = "",
+        max_retry: int = 3
     ) -> str | None:
-        """生成下一個問題或閒聊回應
-        
-        Args:
-            job_title: 職位名稱
-            resume_text: 履歷內容
-            history: 對話歷史 [{question, answer}, ...]
-            context: RAG檢索到的額外上下文
-        
-        Returns:
-            下一個問題或None(結束面試)
-        """
         if len(history) >= self.max_questions:
             return None
-        
-        # 分析最近3輪對話
+
+        asked_questions = [qa['question'] for qa in history]
+        asked_questions_text = "\n".join([f"- {q}" for q in asked_questions])
         recent_qa = history[-3:] if len(history) >= 3 else history
         qa_text = "\n".join([
             f"Q{i+1}: {qa['question']}\nA{i+1}: {qa['answer']}"
             for i, qa in enumerate(recent_qa)
         ])
-        
-        # 判斷是否需要閒聊(回答過短或緊張)
-        last_answer = history[-1]['answer'] if history else ""
-        needs_chitchat = len(last_answer) < 20 or "不太清楚" in last_answer or "不太會" in last_answer
-        
-        prompt = f"""
+
+        for _ in range(max_retry):
+            prompt = f"""
                 [CONTEXT]
                 - 應徵職位：{job_title}
                 - 履歷摘要：{resume_text[:800]}
-                - 歷史互動： {history}
+                - 歷史互動： 
+                {qa_text}
+                - 已問過的問題（請勿重複）： 
+                {asked_questions_text}
 
                 [TASK]
                 生成一個與本輪焦點高度對齊的原創面試問題；若候選人可能給出抽象或不完整回答，請附上一句追問以促進具體化。
@@ -120,30 +112,26 @@ class EnhancedInterviewAgent:
                 - 第一行：以面試官口吻直接提問（單行）
                 - 第二行（可選）：以自然口吻深入追問（單行,無前綴）
 
-                [EXAMPLES]
-                - 若要在 Meta Quest 3 上以 Unity 建置低延遲語音互動，你會如何在 AudioInput、前處理、串流傳輸與 FastAPI 接收端設計緩衝與重試機制？請以一個實作案例說明監控指標與瓶頸。
-                當網路抖動導致分段丟失時，你如何在協定或緩衝策略上補償並確保語義完整？
-
-                - 在 RAG 面試系統中，如何設計檔案分塊與檢索評分，以避免知識幻覺並提升問答相關性？請描述你會追蹤的評估指標與容錯策略。
-                若檢索結果相互矛盾，你的重排序與置信度合併策略是什麼？
-
                 [GENERATE]
                 請依照上述格式輸出。
                 """
-
-        try:
-            response = self.client.chat(
-                model=self.model,
-                messages=[
-                    {'role': 'system', 'content': self._build_system_prompt(job_title)},
-                    {'role': 'user', 'content': prompt}
-                ],
-                options={'temperature': 0.8, 'num_predict': 150}
-            )
-            return response['message']['content'].strip()
-        except Exception as e:
-            print(f"[ERROR] 生成問題失敗: {e}")
-            return "請分享您在上一份工作中最有挑戰性的經驗?"
+            try:
+                response = self.client.chat(
+                    model=self.model,
+                    messages=[
+                        {'role': 'system', 'content': self._build_system_prompt(job_title)},
+                        {'role': 'user', 'content': prompt}
+                    ],
+                    options={'temperature': 0.8, 'num_predict': 150}
+                )
+                question = response['message']['content'].strip()
+                # 完全比對，避免重複
+                if question not in asked_questions:
+                    return question
+            except Exception as e:
+                print(f"[ERROR] 生成問題失敗: {e}")
+                return "請分享您在上一份工作中最有挑戰性的經驗?"
+        return None
 
     def generate_feedback(self, job_title: str, history: List[Dict]) -> str:
         """生成面試總結與回饋"""

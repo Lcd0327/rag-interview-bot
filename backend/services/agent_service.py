@@ -14,9 +14,9 @@ class BaseAgent:
         """呼叫 LLM，強制使用繁體中文"""
         full_prompt = f"""你必須使用繁體中文（台灣用語）回答，不可使用簡體中文。
 
-{prompt}
+        {prompt}
 
-請務必使用繁體中文回答。"""
+        請務必使用繁體中文回答。"""
 
         try:
             response = ollama.chat(
@@ -55,29 +55,47 @@ class JobInferenceAgent(BaseAgent):
         
         prompt = f"""根據以下履歷內容推斷應徵職位，只需回答職位名稱：
 
-{resume_text[:1000]}
+        {resume_text[:1000]}
 
-應徵職位："""
+        應徵職位："""
         
         output = self.run_llm(prompt, temperature=0.1)
         if output and len(output) < 50:
             return output.strip().replace('應徵職位', '').replace('：', '').replace(':', '').strip()
         return "未知職位"
-
-
-# ==========================================
-# 乾淨的介面：保留 AgentService 讓舊程式呼叫不報錯
-# ==========================================
+#AI提問生成 Agent
 class AgentService:
     def __init__(self):
-        # 移除了所有會報錯的 RAG 與 Session 依賴
         self.job_agent = JobInferenceAgent()
 
     def infer_job(self, resume_text: str) -> str:
         """推斷職位"""
         return self.job_agent.infer_job_title(resume_text)
 
-    def generate_question(self, session_id: str) -> Optional[str]:
-        # 新架構已不再使用此處生成題目，放一個防呆提示
-        print("⚠️ 提醒: 面試流程已升級至 enhanced_agent_service")
-        return "請簡述您的相關經驗。"
+    def generate_question(self, session_id: str, asked_questions: Optional[List[str]] = None, max_retry: int = 3) -> Optional[str]:
+        """
+        產生新面試問題，避免重複
+        Args:
+            session_id: 面試 session 識別碼
+            asked_questions: 已問過的問題清單
+            max_retry: 最多重試次數
+        """
+        if asked_questions is None:
+            asked_questions = []
+
+        base_agent = BaseAgent()
+        for _ in range(max_retry):
+            prompt = f"""你是面試官，請針對面試者產生一個新的面試問題。
+            已問過的問題如下，請不要重複：
+            {chr(10).join([f"- {q}" for q in asked_questions])}
+
+            請產生一個全新且有深度的面試問題，只需回覆問題本身，不要有多餘說明。"""
+            question = base_agent.run_llm(prompt, temperature=0.7)
+            if question and question.strip() not in asked_questions:
+                return question.strip()
+        return None
+
+        # 使用 BaseAgent 產生問題
+        base_agent = BaseAgent()
+        question = base_agent.run_llm(prompt, temperature=0.7)
+        return question

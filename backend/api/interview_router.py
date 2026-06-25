@@ -113,9 +113,6 @@ async def start_interview(req: InterviewStartRequest):
         llm_start = time.time()
         question = agent.generate_first_question(req.job_title, req.resume_text or "")
         llm_end = time.time()
-        
-        # 生成第一題
-        question = agent.generate_first_question(req.job_title, req.resume_text or "")
         print("========================================")
         print(f" AI 生成的第一題: {question}")
         print("========================================")
