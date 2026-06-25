@@ -106,22 +106,18 @@ class AzureSpeechService:
 
             # 3. 定義回呼函式 (Callback Functions)
             def stop_cb(evt):
+                """當 session 停止或取消時觸發"""
                 logger.info(f'[Speech] 辨識結束或取消: {evt}')
-                done_event.set()
-
-            def speech_end_cb(evt):
-                # 偵測到語音結束（進入靜音），立刻設旗標，不再等待靜音尾巴
-                logger.info('[Speech] 偵測到語音結束，停止辨識')
-                done_event.set()
+                done_event.set()  # 解除等待
 
             def recognized_cb(evt):
+                """每辨識完一句話觸發"""
                 if evt.result.reason == speechsdk.ResultReason.RecognizedSpeech:
                     logger.info(f'[Speech] 辨識句段: {evt.result.text}')
                     all_results.append(evt.result.text)
 
-            # 4. 連接事件（speech_end_detected 在語音進入靜音時就觸發，比 session_stopped 快）
+            # 4. 連接事件
             recognizer.recognized.connect(recognized_cb)
-            recognizer.speech_end_detected.connect(speech_end_cb)
             recognizer.session_stopped.connect(stop_cb)
             recognizer.canceled.connect(stop_cb)
 
@@ -129,10 +125,10 @@ class AzureSpeechService:
             logger.info(f"[Speech] 開始連續辨識音檔: {audio_path}")
             recognizer.start_continuous_recognition()
 
-            # 6. 等待辨識完成，最多 15 秒（speech_end_detected 應在幾秒內觸發）
-            finished = done_event.wait(timeout=15)
-            if not finished:
-                logger.warning("[Speech] STT 等待超時 (15s)，強制停止")
+            # 6. 等待辨識完成
+            # 對於檔案輸入，Azure 讀完檔案會自動觸發 session_stopped，所以我們可以一直等
+            # 這裡不設 timeout，因為如果檔案很長，30秒會不夠，改讓 Azure 自己通知結束
+            done_event.wait() 
 
             # 7. 停止辨識並釋放資源
             recognizer.stop_continuous_recognition()

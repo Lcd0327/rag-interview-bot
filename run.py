@@ -6,7 +6,7 @@ import sys
 import os
 import requests
 
-def wait_for_server(url="http://0.0.0.0:8000/docs", timeout=30):
+def wait_for_server(url="http://localhost:8000/docs", timeout=30):
     """等待伺服器就緒"""
     print(f"\n等待伺服器啟動...")
     start_time = time.time()

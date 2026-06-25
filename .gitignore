@@ -27,7 +27,6 @@ manual_resume/
 temp/
 output/
 bin/
-.cache/
 
 # IDE
 .idea/
